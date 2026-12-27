@@ -77,11 +77,17 @@ const isNewerInstalledVersion = (installed: string, requested: string): boolean 
 
 /**
  * Built-in provider source, seeded on first launch so the app works out of
- * the box: users never have to add an active source by hand. The short name
- * resolves to https://raw.githubusercontent.com/sakibulhasannirob/vega-providers/refs/heads/main
- * (see createProviderSource). Provider fixes ship by pushing to that repo
- * and bumping the version in its manifest.json — no new APK needed.
+ * the box: users never have to add an active source by hand. Providers are
+ * hosted in this repo under providers/ (manifest.json + dist/<value>/), so
+ * no separate providers repo is needed. createProviderSource parses the raw
+ * URL below as author sakibulhasannirob, repo VEGA-BEAST, branch
+ * "main/providers", and rebuilds the same URL; the app then fetches
+ * <url>/manifest.json and <url>/dist/<value>/... Provider fixes ship by
+ * editing providers/dist, bumping the version in providers/manifest.json
+ * (and the module stamps), and pushing to main — no new APK needed.
  */
+export const DEFAULT_PROVIDER_SOURCE_URL =
+  'https://raw.githubusercontent.com/sakibulhasannirob/VEGA-BEAST/refs/heads/main/providers';
 export const DEFAULT_PROVIDER_SOURCE_AUTHOR = 'sakibulhasannirob';
 export const DEFAULT_PROVIDER_SOURCE_NAME = 'VEGA-BEAST';
 
@@ -164,16 +170,33 @@ export class ExtensionManager {
    * respected: the done flag stops it from coming back.
    */
   private seedDefaultProviderSource(): ProviderSource | undefined {
-    if (mainStorage.getString(this.autoSetupDoneKey)) {
-      return undefined;
-    }
-
     const sources = extensionStorage.getProviderSources();
     const existing = sources.find(
       s => s.author === DEFAULT_PROVIDER_SOURCE_AUTHOR,
     );
     if (existing) {
-      return existing;
+      // Migrate installs seeded with the old separate vega-providers repo
+      // URL to the in-repo providers/ folder (same author key).
+      if (
+        existing.url !== DEFAULT_PROVIDER_SOURCE_URL &&
+        existing.url.includes('/vega-providers/')
+      ) {
+        extensionStorage.addProviderSources(
+          DEFAULT_PROVIDER_SOURCE_AUTHOR,
+          DEFAULT_PROVIDER_SOURCE_URL,
+          undefined,
+          DEFAULT_PROVIDER_SOURCE_NAME,
+        );
+        return extensionStorage
+          .getProviderSources()
+          .find(s => s.author === DEFAULT_PROVIDER_SOURCE_AUTHOR);
+      }
+      return mainStorage.getString(this.autoSetupDoneKey)
+        ? undefined
+        : existing;
+    }
+    if (mainStorage.getString(this.autoSetupDoneKey)) {
+      return undefined;
     }
     if (sources.length > 0) {
       // Existing user with their own source(s): never add ours unasked.
@@ -181,7 +204,7 @@ export class ExtensionManager {
       return undefined;
     }
 
-    const source = createProviderSource(DEFAULT_PROVIDER_SOURCE_AUTHOR);
+    const source = createProviderSource(DEFAULT_PROVIDER_SOURCE_URL);
     extensionStorage.addProviderSources(
       source.author,
       source.url,
