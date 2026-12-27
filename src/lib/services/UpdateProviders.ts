@@ -53,7 +53,16 @@ class UpdateProvidersService {
   async checkForUpdates(force = true): Promise<UpdateInfo[]> {
     try {
       // Ensure legacy users are migrated before running update checks.
+      const installedBefore = extensionStorage.getInstalledProviders();
       await extensionManager.initialize();
+      const installedAfter = extensionStorage.getInstalledProviders();
+      if (installedAfter.length !== installedBefore.length) {
+        useContentStore.getState().setInstalledProviders(installedAfter);
+        const currentActive = useContentStore.getState().provider;
+        if (!currentActive?.value && installedAfter.length > 0) {
+          useContentStore.getState().setProvider(installedAfter[0]);
+        }
+      }
 
       const installedProviders = this.ensureInstalledProvidersHaveSource(
         extensionStorage.getInstalledProviders(),

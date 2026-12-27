@@ -25,7 +25,7 @@ export type FormatOtaProvenanceOptions = {
   fullHash?: boolean;
 };
 
-const REPO_URL = 'https://github.com/vega-org/vega-app';
+const REPO_URL = 'https://github.com/sakibulhasannirob/VEGA-BEAST';
 const OTA_RELEASES_URL = 'https://github.com/vega-org/vega-ota/releases';
 
 let checkInFlight: Promise<boolean> | null = null;

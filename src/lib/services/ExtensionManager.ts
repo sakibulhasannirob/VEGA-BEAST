@@ -75,9 +75,21 @@ const isNewerInstalledVersion = (installed: string, requested: string): boolean 
   return false;
 };
 
+/**
+ * Built-in provider source, seeded on first launch so the app works out of
+ * the box: users never have to add an active source by hand. The short name
+ * resolves to https://raw.githubusercontent.com/sakibulhasannirob/vega-providers/refs/heads/main
+ * (see createProviderSource). Provider fixes ship by pushing to that repo
+ * and bumping the version in its manifest.json — no new APK needed.
+ */
+export const DEFAULT_PROVIDER_SOURCE_AUTHOR = 'sakibulhasannirob';
+export const DEFAULT_PROVIDER_SOURCE_NAME = 'VEGA-BEAST';
+
 export class ExtensionManager {
   private static instance: ExtensionManager;
   private readonly legacyCustomProviderBaseUrlKey = 'customProviderBaseUrl';
+  private readonly autoSetupDoneKey = 'autoSetup:defaultProviderSourceSeeded';
+  private initializeInFlight: Promise<void> | null = null;
 
   private testMode = false;
   private baseUrlTestMode = '';
@@ -141,6 +153,87 @@ export class ExtensionManager {
       console.warn('Failed to migrate customProviderBaseUrl:', error);
     } finally {
       mainStorage.delete(this.legacyCustomProviderBaseUrlKey);
+    }
+  }
+
+  /**
+   * Seed the built-in source when no source is configured yet. Returns the
+   * source while auto-setup still has to run (first launch, or a retry after
+   * an offline first launch), and undefined once setup is done or the user
+   * already has their own sources. Deleting the seeded source afterwards is
+   * respected: the done flag stops it from coming back.
+   */
+  private seedDefaultProviderSource(): ProviderSource | undefined {
+    if (mainStorage.getString(this.autoSetupDoneKey)) {
+      return undefined;
+    }
+
+    const sources = extensionStorage.getProviderSources();
+    const existing = sources.find(
+      s => s.author === DEFAULT_PROVIDER_SOURCE_AUTHOR,
+    );
+    if (existing) {
+      return existing;
+    }
+    if (sources.length > 0) {
+      // Existing user with their own source(s): never add ours unasked.
+      mainStorage.setString(this.autoSetupDoneKey, '1');
+      return undefined;
+    }
+
+    const source = createProviderSource(DEFAULT_PROVIDER_SOURCE_AUTHOR);
+    extensionStorage.addProviderSources(
+      source.author,
+      source.url,
+      undefined,
+      DEFAULT_PROVIDER_SOURCE_NAME,
+    );
+    extensionStorage.setDefaultProviderSource(source.author);
+    console.log('Seeded default provider source:', source.url);
+    return extensionStorage.getProviderSource();
+  }
+
+  /**
+   * Fetch the seeded source's manifest and install every enabled provider
+   * that is not installed yet, so content is ready on first launch.
+   */
+  private async autoInstallDefaultProviders(
+    source: ProviderSource,
+  ): Promise<void> {
+    const providers = await this.fetchManifest(source, true);
+    const toInstall = providers.filter(
+      provider =>
+        !provider.disabled &&
+        !extensionStorage.isProviderInstalled(
+          provider.value,
+          provider.source.author,
+        ),
+    );
+
+    const results = await Promise.allSettled(
+      toInstall.map(provider => this.installProvider(provider)),
+    );
+    let failures = 0;
+    results.forEach((result, index) => {
+      if (result.status === 'rejected') {
+        failures += 1;
+        console.warn(
+          `Auto-install failed for ${toInstall[index].value}:`,
+          result.reason,
+        );
+      }
+    });
+
+    if (failures === 0) {
+      mainStorage.setString(this.autoSetupDoneKey, '1');
+      console.log(
+        `Auto-setup complete: ${toInstall.length} provider(s) installed`,
+      );
+    } else {
+      // Leave the done flag unset so the next launch retries the rest.
+      console.warn(
+        `Auto-setup incomplete: ${failures} provider(s) will retry next launch`,
+      );
     }
   }
 
@@ -606,8 +699,33 @@ export class ExtensionManager {
    * Initialize extension system
    */
   async initialize(): Promise<void> {
+    if (this.initializeInFlight) {
+      return this.initializeInFlight;
+    }
+    this.initializeInFlight = this.initializeOnce().finally(() => {
+      this.initializeInFlight = null;
+    });
+    return this.initializeInFlight;
+  }
+
+  private async initializeOnce(): Promise<void> {
     try {
       this.migrateLegacyCustomProviderSource();
+
+      // First launch: seed the built-in source and install its providers
+      // automatically. Manual source management stays available afterwards.
+      const seededSource = this.testMode
+        ? undefined
+        : this.seedDefaultProviderSource();
+      if (seededSource) {
+        try {
+          await this.autoInstallDefaultProviders(seededSource);
+        } catch (error) {
+          // Offline first launch etc.: source stays seeded and selected,
+          // auto-install retries on the next launch.
+          console.warn('Default provider auto-setup failed:', error);
+        }
+      }
 
       // Load providers from cache
       const selectedSources =

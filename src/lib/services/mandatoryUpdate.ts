@@ -9,7 +9,7 @@ import useAppDialogStore, {showAppDialog} from '../zustand/appDialogStore';
 import {compareAppVersions} from './appUpdateReleases';
 
 const POLICY_URL =
-  'https://cdn.jsdelivr.net/gh/vega-org/vega-app@main/update-policy.json';
+  'https://cdn.jsdelivr.net/gh/sakibulhasannirob/VEGA-BEAST@main/update-policy.json';
 const MAX_POLICY_SIZE = 16_384;
 const FETCH_TIMEOUT_MS = 8000;
 
@@ -17,7 +17,7 @@ export const PLAY_MANDATORY_PRIORITY = 4;
 export const DEFAULT_PLAY_STORE_URL =
   'https://play.google.com/store/apps/details?id=vega.app';
 export const DEFAULT_GITHUB_RELEASE_URL =
-  'https://github.com/vega-org/vega-app/releases/latest';
+  'https://github.com/sakibulhasannirob/VEGA-BEAST/releases/latest';
 
 export type MandatoryUpdateBuild =
   | 'playstore'
